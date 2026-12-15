@@ -1,0 +1,334 @@
+﻿<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>JFET Analyzer Web</title>
+  <style>
+    :root{--bg:#f4f8fb;--card:#fff;--ink:#18384d;--muted:#567;--line:#d6e3ec;--teal:#0b7a72;--warn:#b85c1d;--bad:#b33;--ok:#1f7a45}
+    *{box-sizing:border-box} body{margin:0;font:15px/1.6 Tahoma,Arial,sans-serif;color:var(--ink);background:var(--bg)}
+    .wrap{max-width:1180px;margin:0 auto;padding:20px}
+    h1{margin:0 0 6px;font-size:28px;color:#103658} p.lead{margin:0 0 18px;color:var(--muted)}
+    .grid{display:grid;grid-template-columns:360px 1fr;gap:16px}
+    .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+    .card h2{margin:0 0 12px;font-size:18px;color:#103658}
+    label{display:block;font-size:13px;font-weight:700;margin:10px 0 4px}
+    input{width:100%;padding:9px 10px;border:1px solid #bfd0db;border-radius:8px;font:inherit}
+    .row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+    .actions{display:flex;gap:10px;margin-top:14px;flex-wrap:wrap}
+    button{border:0;border-radius:8px;padding:10px 14px;font:inherit;font-weight:700;cursor:pointer}
+    .primary{background:var(--teal);color:#fff}.secondary{background:#eaf2f7;color:#18465f}
+    .note{font-size:12px;color:var(--muted);margin-top:10px}
+    .status{padding:10px 12px;border-radius:8px;margin:10px 0;border:1px solid var(--line);background:#f7fafc}
+    .status.ok{background:#eef9f1;border-color:#bfe3c9;color:#175f35}
+    .status.warn{background:#fff6ee;border-color:#f2d2b8;color:#8a4518}
+    .status.bad{background:#fff1f1;border-color:#efcaca;color:#9a2222}
+    table{width:100%;border-collapse:collapse;font-size:14px} th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left}
+    th{background:#f3f7fa;color:#103658}
+    .kpi{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:10px 0 14px}
+    .kpi div{background:#f7fafc;border:1px solid var(--line);border-radius:10px;padding:10px}
+    .kpi b{display:block;font-size:12px;color:var(--muted);margin-bottom:2px}
+    .kpi span{font-size:20px;font-weight:700}
+    canvas{width:100%;max-width:100%;height:360px;border:1px solid var(--line);border-radius:10px;background:#fff}
+    .muted{color:var(--muted)}
+    code{background:#eef3f7;padding:1px 4px;border-radius:4px}
+    @media (max-width:900px){.grid{grid-template-columns:1fr}.kpi{grid-template-columns:repeat(2,minmax(0,1fr))}}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>JFET Analyzer (Web)</h1>
+    <p class="lead">เครื่องมือคำนวณ N-channel JFET: Transfer Characteristic (Shockley) และ Self-Bias Q-point — หน่วยที่ใช้ <code>mA, kΩ, V</code></p>
+
+    <div class="grid">
+      <div class="card">
+        <h2>Input Parameters</h2>
+        <div class="row">
+          <div><label for="idss">IDSS (mA)</label><input id="idss" type="number" step="any" value="8"></div>
+          <div><label for="vp">VP (V, ต้องเป็นค่าลบ)</label><input id="vp" type="number" step="any" value="-4"></div>
+        </div>
+        <div class="row">
+          <div><label for="vdd">VDD (V)</label><input id="vdd" type="number" step="any" value="15"></div>
+          <div><label for="rs">RS (kΩ)</label><input id="rs" type="number" step="any" value="1"></div>
+        </div>
+        <div class="row">
+          <div><label for="rd">RD (kΩ)</label><input id="rd" type="number" step="any" value="2"></div>
+          <div><label for="step">VGS step (V)</label><input id="step" type="number" step="any" value="0.1" min="0.01"></div>
+        </div>
+        <div class="actions">
+          <button class="primary" id="calcBtn">คำนวณ / Plot</button>
+          <button class="secondary" id="exampleWarnBtn">ตัวอย่าง VDD ต่ำ (Warning)</button>
+          <button class="secondary" id="resetBtn">Reset</button>
+        </div>
+        <p class="note">
+          ขอบเขตโมเดล: ใช้ Shockley เฉพาะ <code>VP ≤ VGS ≤ 0</code> สำหรับ N-channel JFET.
+          ถ้า <code>VGS ≤ VP</code> = cutoff, ถ้า <code>VGS &gt; 0</code> = นอกขอบเขต.
+          Self-bias ใช้ <code>VGS = -ID*RS</code> และตรวจ <code>VDS ≥ VGS - VP</code>.
+        </p>
+        <div id="inputStatus" class="status" style="display:none"></div>
+      </div>
+
+      <div class="card">
+        <h2>Self-Bias Q-Point</h2>
+        <div id="qStatus" class="status">กดปุ่มคำนวณเพื่อแสดงผล</div>
+        <div class="kpi">
+          <div><b>IDQ</b><span id="idq">-</span></div>
+          <div><b>VGSQ</b><span id="vgsq">-</span></div>
+          <div><b>VDSQ</b><span id="vdsq">-</span></div>
+          <div><b>VGS - VP</b><span id="limit">-</span></div>
+        </div>
+        <div class="muted" id="qDetail"></div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:16px;">
+      <h2>Transfer Characteristic (ID vs VGS)</h2>
+      <canvas id="plot" width="1000" height="360" aria-label="กราฟ transfer characteristic" role="img"></canvas>
+      <p class="note" id="plotNote"></p>
+    </div>
+
+    <div class="card" style="margin-top:16px;">
+      <h2>Transfer Table (บางส่วน)</h2>
+      <div style="overflow:auto; max-height:260px;">
+        <table>
+          <thead><tr><th>VGS (V)</th><th>ID (mA)</th><th>Region</th></tr></thead>
+          <tbody id="tableBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+<script>
+function fmt(n, digits=4) {
+  if (!Number.isFinite(n)) return '-';
+  const v = Math.abs(n) < 1e-12 ? 0 : n;
+  return Number(v.toFixed(digits)).toString();
+}
+
+function getInputs() {
+  return {
+    idss: parseFloat(document.getElementById('idss').value),
+    vp: parseFloat(document.getElementById('vp').value),
+    vdd: parseFloat(document.getElementById('vdd').value),
+    rd: parseFloat(document.getElementById('rd').value),
+    rs: parseFloat(document.getElementById('rs').value),
+    step: parseFloat(document.getElementById('step').value)
+  };
+}
+
+function validateInputs(p) {
+  const errors = [];
+  if (!(p.idss > 0)) errors.push('IDSS ต้องมากกว่า 0 mA');
+  if (!(p.vp < 0)) errors.push('VP ต้องน้อยกว่า 0 V (N-channel ตาม convention ของ lab นี้)');
+  if (!(p.vdd > 0)) errors.push('VDD ต้องมากกว่า 0 V');
+  if (!(p.rd >= 0)) errors.push('RD ต้องมากกว่าหรือเท่ากับ 0 kΩ');
+  if (!(p.rs > 0)) errors.push('RS ต้องมากกว่า 0 kΩ สำหรับการคำนวณ self-bias');
+  if (!(p.step > 0)) errors.push('step ต้องมากกว่า 0 V');
+  return errors;
+}
+
+function shockleyId(idss, vp, vgs) {
+  if (vgs > 0) throw new Error('VGS > 0 V อยู่นอกขอบเขตของโมเดลใน lab นี้');
+  if (vgs <= vp) return { vgs, id: 0, region: 'CUTOFF' };
+  const id = idss * Math.pow(1 - (vgs / vp), 2);
+  return { vgs, id, region: 'VALID_SHOCKLEY' };
+}
+
+function generateCurve(idss, vp, step) {
+  const pts = [];
+  for (let vgs = vp; vgs <= 0.000000001; vgs += step) {
+    const g = Math.round(vgs * 1e9) / 1e9;
+    pts.push(shockleyId(idss, vp, g));
+  }
+  if (!pts.length || Math.abs(pts[pts.length - 1].vgs) > 1e-9) pts.push(shockleyId(idss, vp, 0));
+  return pts;
+}
+
+function solveSelfBias(p) {
+  const { idss, vp, vdd, rd, rs } = p;
+  // Quadratic: a*ID^2 + b*ID + c = 0, ID in mA, RS in kOhm, VP in V
+  const a = (rs * rs) / (vp * vp);
+  const b = (2 * rs / vp) - (1 / idss);
+  const c = 1;
+  const disc = b * b - 4 * a * c;
+  if (disc < 0) {
+    return { status: 'NO_REAL_ROOT', message: 'ไม่พบรากจริงของสมการ', roots: [] };
+  }
+  const s = Math.sqrt(disc);
+  const roots = [(-b + s) / (2 * a), (-b - s) / (2 * a)].map(idq => ({ idq, vgsq: -idq * rs }));
+  const physical = roots.filter(r => r.idq >= -1e-9 && r.vgsq >= vp - 1e-9 && r.vgsq <= 1e-9);
+
+  if (!physical.length) {
+    return {
+      status: 'NO_PHYSICAL_ROOT',
+      message: 'มีรากทางคณิตศาสตร์ แต่ไม่มีรากที่อยู่ในช่วง VP <= VGS <= 0',
+      roots
+    };
+  }
+  // choose physically valid root (closest to valid range center if needed)
+  const chosen = physical[0];
+  const idq = chosen.idq;
+  const vgsq = chosen.vgsq;
+  const vdsq = vdd - idq * (rd + rs);
+  const limit = vgsq - vp; // VGS - VP
+  const ok = vdsq >= limit - 1e-9;
+  return {
+    status: ok ? 'VALID_SATURATION' : 'WARNING_MODEL_NOT_APPLICABLE',
+    message: ok
+      ? 'Q-point อยู่ในช่วงที่สมมติฐาน Shockley + saturation ใช้ได้'
+      : `คำตอบสอดคล้องสมการ Shockley/self-bias แต่ไม่ผ่านเงื่อนไข saturation (VDS=${fmt(vdsq)}V < VGS-VP=${fmt(limit)}V)`,
+    idq, vgsq, vdsq, limit, roots, chosen
+  };
+}
+
+function setStatus(el, text, kind) {
+  el.className = 'status ' + (kind || '');
+  el.textContent = text;
+  el.style.display = 'block';
+}
+
+function drawPlot(points, q) {
+  const canvas = document.getElementById('plot');
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+  ctx.clearRect(0,0,W,H);
+
+  const pad = {l:70,r:25,t:20,b:55};
+  const xMin = Math.min(...points.map(p=>p.vgs));
+  const xMax = 0;
+  const yMin = 0;
+  const yMax = Math.max(...points.map(p=>p.id), 1) * 1.1;
+  const xPix = x => pad.l + (x - xMin) * (W - pad.l - pad.r) / (xMax - xMin || 1);
+  const yPix = y => H - pad.b - (y - yMin) * (H - pad.t - pad.b) / (yMax - yMin || 1);
+
+  // grid
+  ctx.strokeStyle = '#e4edf2'; ctx.lineWidth = 1;
+  for (let i=0;i<=5;i++){
+    const yv = yMin + (yMax-yMin)*i/5;
+    const y = yPix(yv);
+    ctx.beginPath(); ctx.moveTo(pad.l,y); ctx.lineTo(W-pad.r,y); ctx.stroke();
+    ctx.fillStyle='#567'; ctx.font='12px Tahoma'; ctx.textAlign='right';
+    ctx.fillText(fmt(yv,2), pad.l-8, y+4);
+  }
+  for (let i=0;i<=8;i++){
+    const xv = xMin + (xMax-xMin)*i/8;
+    const x = xPix(xv);
+    ctx.beginPath(); ctx.moveTo(x,pad.t); ctx.lineTo(x,H-pad.b); ctx.stroke();
+    ctx.fillStyle='#567'; ctx.textAlign='center';
+    ctx.fillText(fmt(xv,2), x, H-pad.b+20);
+  }
+
+  // axes
+  ctx.strokeStyle='#567'; ctx.lineWidth=1.5;
+  ctx.beginPath(); ctx.moveTo(pad.l,pad.t); ctx.lineTo(pad.l,H-pad.b); ctx.lineTo(W-pad.r,H-pad.b); ctx.stroke();
+  ctx.fillStyle='#18384d'; ctx.font='13px Tahoma';
+  ctx.textAlign='center'; ctx.fillText('VGS (V)', (pad.l+W-pad.r)/2, H-10);
+  ctx.save(); ctx.translate(18,(pad.t+H-pad.b)/2); ctx.rotate(-Math.PI/2); ctx.fillText('ID (mA)',0,0); ctx.restore();
+
+  // curve
+  ctx.strokeStyle='#0b7a72'; ctx.lineWidth=2.5;
+  ctx.beginPath();
+  points.forEach((p,i)=>{ const x=xPix(p.vgs), y=yPix(p.id); if(i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y); });
+  ctx.stroke();
+
+  // points
+  ctx.fillStyle='#0b7a72';
+  points.filter((_,i)=> i%Math.max(1,Math.floor(points.length/20))===0 || i===points.length-1).forEach(p=>{
+    ctx.beginPath(); ctx.arc(xPix(p.vgs), yPix(p.id), 3, 0, Math.PI*2); ctx.fill();
+  });
+
+  // Q-point
+  if (q && Number.isFinite(q.idq) && Number.isFinite(q.vgsq)) {
+    const x = xPix(q.vgsq), y = yPix(q.idq);
+    if (q.vgsq >= xMin-0.5 && q.vgsq <= xMax+0.5 && q.idq >= yMin-1 && q.idq <= yMax+1) {
+      ctx.strokeStyle='#d97706'; ctx.setLineDash([5,4]); ctx.lineWidth=1.5;
+      ctx.beginPath(); ctx.moveTo(x, yPix(yMin)); ctx.lineTo(x,y); ctx.lineTo(xPix(xMin), y); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle='#c2410c'; ctx.beginPath(); ctx.arc(x,y,5,0,Math.PI*2); ctx.fill();
+      ctx.fillStyle='#8a3412'; ctx.font='bold 13px Tahoma'; ctx.textAlign='left';
+      ctx.fillText(`Q (${fmt(q.vgsq,3)}V, ${fmt(q.idq,3)}mA)`, x+8, y-8);
+    }
+  }
+}
+
+function renderTable(points) {
+  const body = document.getElementById('tableBody');
+  const step = Math.max(1, Math.floor(points.length / 25));
+  const rows = points.filter((_,i)=> i%step===0 || i===points.length-1).map(p =>
+    `<tr><td>${fmt(p.vgs,3)}</td><td>${fmt(p.id,4)}</td><td>${p.region}</td></tr>`
+  ).join('');
+  body.innerHTML = rows;
+}
+
+function calculate() {
+  const p = getInputs();
+  const inputStatus = document.getElementById('inputStatus');
+  const qStatus = document.getElementById('qStatus');
+  const errors = validateInputs(p);
+  if (errors.length) {
+    setStatus(inputStatus, 'Input error: ' + errors.join(' | '), 'bad');
+    setStatus(qStatus, 'ไม่สามารถคำนวณได้เพราะ input ไม่ถูกต้อง', 'bad');
+    return;
+  }
+  inputStatus.style.display = 'none';
+
+  let points = [];
+  try {
+    points = generateCurve(p.idss, p.vp, p.step);
+  } catch (e) {
+    setStatus(inputStatus, e.message, 'bad');
+    return;
+  }
+
+  const q = solveSelfBias(p);
+  const idqEl = document.getElementById('idq');
+  const vgsqEl = document.getElementById('vgsq');
+  const vdsqEl = document.getElementById('vdsq');
+  const limitEl = document.getElementById('limit');
+  const qDetail = document.getElementById('qDetail');
+
+  if (Number.isFinite(q.idq)) {
+    idqEl.textContent = fmt(q.idq, 4) + ' mA';
+    vgsqEl.textContent = fmt(q.vgsq, 4) + ' V';
+    vdsqEl.textContent = fmt(q.vdsq, 4) + ' V';
+    limitEl.textContent = fmt(q.limit, 4) + ' V';
+    const rootText = q.roots.map(r => `ID=${fmt(r.idq,4)} mA, VGS=${fmt(r.vgsq,4)} V`).join(' ; ');
+    qDetail.innerHTML = `<b>Roots จากสมการ:</b> ${rootText}<br><b>เลือก:</b> รากที่อยู่ในช่วง <code>VP ≤ VGS ≤ 0</code> และตรวจ saturation <code>VDS ≥ VGS-VP</code>`;
+  } else {
+    idqEl.textContent = vgsqEl.textContent = vdsqEl.textContent = limitEl.textContent = '-';
+    qDetail.textContent = q.roots && q.roots.length ? ('Roots: ' + q.roots.map(r => `ID=${fmt(r.idq,4)} mA, VGS=${fmt(r.vgsq,4)} V`).join(' ; ')) : '';
+  }
+
+  if (q.status === 'VALID_SATURATION') setStatus(qStatus, 'VALID_SATURATION — ' + q.message, 'ok');
+  else if (q.status === 'WARNING_MODEL_NOT_APPLICABLE') setStatus(qStatus, 'WARNING_MODEL_NOT_APPLICABLE — ' + q.message, 'warn');
+  else setStatus(qStatus, q.status + ' — ' + q.message, 'bad');
+
+  drawPlot(points, q);
+  renderTable(points);
+  document.getElementById('plotNote').textContent =
+    `แสดงกราฟช่วง VGS = ${fmt(p.vp,2)} V ถึง 0 V (IDSS=${fmt(p.idss,3)} mA, VP=${fmt(p.vp,3)} V). จุด Q แสดงเฉพาะเมื่ออยู่ในช่วงกราฟ.`;
+}
+
+document.getElementById('calcBtn').addEventListener('click', calculate);
+document.getElementById('exampleWarnBtn').addEventListener('click', () => {
+  document.getElementById('vdd').value = 6;
+  document.getElementById('rd').value = 2;
+  document.getElementById('rs').value = 1;
+  document.getElementById('idss').value = 8;
+  document.getElementById('vp').value = -4;
+  calculate();
+});
+document.getElementById('resetBtn').addEventListener('click', () => {
+  document.getElementById('idss').value = 8;
+  document.getElementById('vp').value = -4;
+  document.getElementById('vdd').value = 15;
+  document.getElementById('rd').value = 2;
+  document.getElementById('rs').value = 1;
+  document.getElementById('step').value = 0.1;
+  calculate();
+});
+
+calculate();
+</script>
+</body>
+</html>
