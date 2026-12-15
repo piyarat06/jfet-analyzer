@@ -1,4 +1,4 @@
-﻿<!doctype html>
+<!doctype html>
 <html lang="th">
 <head>
   <meta charset="utf-8" />
@@ -9,7 +9,7 @@
     *{box-sizing:border-box} body{margin:0;font:15px/1.6 Tahoma,Arial,sans-serif;color:var(--ink);background:var(--bg)}
     .wrap{max-width:1180px;margin:0 auto;padding:20px}
     h1{margin:0 0 6px;font-size:28px;color:#103658} p.lead{margin:0 0 18px;color:var(--muted)}
-    .grid{display:grid;grid-template-columns:360px 1fr;gap:16px}
+    .grid{display:grid;grid-template-columns:380px 1fr;gap:16px}
     .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
     .card h2{margin:0 0 12px;font-size:18px;color:#103658}
     label{display:block;font-size:13px;font-weight:700;margin:10px 0 4px}
@@ -55,6 +55,11 @@
           <div><label for="rd">RD (kΩ)</label><input id="rd" type="number" step="any" value="2"></div>
           <div><label for="step">VGS step (V)</label><input id="step" type="number" step="any" value="0.1" min="0.01"></div>
         </div>
+        <div class="row">
+          <div><label for="vgstest">VGS สำหรับทดสอบจุดเดียว (V)</label><input id="vgstest" type="number" step="any" value="0"></div>
+          <div><label>&nbsp;</label><button class="secondary" id="testPointBtn" style="width:100%">ทดสอบจุดนี้ (หา ID)</button></div>
+        </div>
+        <div id="pointResult" class="status" style="display:none"></div>
         <div class="actions">
           <button class="primary" id="calcBtn">คำนวณ / Plot</button>
           <button class="secondary" id="exampleWarnBtn">ตัวอย่าง VDD ต่ำ (Warning)</button>
@@ -128,7 +133,7 @@ function validateInputs(p) {
 }
 
 function shockleyId(idss, vp, vgs) {
-  if (vgs > 0) throw new Error('VGS > 0 V อยู่นอกขอบเขตของโมเดลใน lab นี้');
+  if (vgs > 0) throw new Error('VGS > 0 V อยู่นอกขอบเขตของโมเดลใน lab นี้ (ต้องไม่เกิน 0 V)');
   if (vgs <= vp) return { vgs, id: 0, region: 'CUTOFF' };
   const id = idss * Math.pow(1 - (vgs / vp), 2);
   return { vgs, id, region: 'VALID_SHOCKLEY' };
@@ -146,37 +151,25 @@ function generateCurve(idss, vp, step) {
 
 function solveSelfBias(p) {
   const { idss, vp, vdd, rd, rs } = p;
-  // Quadratic: a*ID^2 + b*ID + c = 0, ID in mA, RS in kOhm, VP in V
   const a = (rs * rs) / (vp * vp);
   const b = (2 * rs / vp) - (1 / idss);
   const c = 1;
   const disc = b * b - 4 * a * c;
-  if (disc < 0) {
-    return { status: 'NO_REAL_ROOT', message: 'ไม่พบรากจริงของสมการ', roots: [] };
-  }
+  if (disc < 0) return { status: 'NO_REAL_ROOT', message: 'ไม่พบรากจริงของสมการ', roots: [] };
   const s = Math.sqrt(disc);
   const roots = [(-b + s) / (2 * a), (-b - s) / (2 * a)].map(idq => ({ idq, vgsq: -idq * rs }));
   const physical = roots.filter(r => r.idq >= -1e-9 && r.vgsq >= vp - 1e-9 && r.vgsq <= 1e-9);
-
-  if (!physical.length) {
-    return {
-      status: 'NO_PHYSICAL_ROOT',
-      message: 'มีรากทางคณิตศาสตร์ แต่ไม่มีรากที่อยู่ในช่วง VP <= VGS <= 0',
-      roots
-    };
-  }
-  // choose physically valid root (closest to valid range center if needed)
+  if (!physical.length) return { status: 'NO_PHYSICAL_ROOT', message: 'มีรากทางคณิตศาสตร์ แต่ไม่มีรากที่อยู่ในช่วง VP <= VGS <= 0', roots };
   const chosen = physical[0];
   const idq = chosen.idq;
   const vgsq = chosen.vgsq;
   const vdsq = vdd - idq * (rd + rs);
-  const limit = vgsq - vp; // VGS - VP
+  const limit = vgsq - vp;
   const ok = vdsq >= limit - 1e-9;
   return {
     status: ok ? 'VALID_SATURATION' : 'WARNING_MODEL_NOT_APPLICABLE',
-    message: ok
-      ? 'Q-point อยู่ในช่วงที่สมมติฐาน Shockley + saturation ใช้ได้'
-      : `คำตอบสอดคล้องสมการ Shockley/self-bias แต่ไม่ผ่านเงื่อนไข saturation (VDS=${fmt(vdsq)}V < VGS-VP=${fmt(limit)}V)`,
+    message: ok ? 'Q-point อยู่ในช่วงที่สมมติฐาน Shockley + saturation ใช้ได้'
+      : คำตอบสอดคล้องสมการ Shockley/self-bias แต่ไม่ผ่านเงื่อนไข saturation (VDS=V < VGS-VP=V),
     idq, vgsq, vdsq, limit, roots, chosen
   };
 }
@@ -192,7 +185,6 @@ function drawPlot(points, q) {
   const ctx = canvas.getContext('2d');
   const W = canvas.width, H = canvas.height;
   ctx.clearRect(0,0,W,H);
-
   const pad = {l:70,r:25,t:20,b:55};
   const xMin = Math.min(...points.map(p=>p.vgs));
   const xMax = 0;
@@ -200,8 +192,6 @@ function drawPlot(points, q) {
   const yMax = Math.max(...points.map(p=>p.id), 1) * 1.1;
   const xPix = x => pad.l + (x - xMin) * (W - pad.l - pad.r) / (xMax - xMin || 1);
   const yPix = y => H - pad.b - (y - yMin) * (H - pad.t - pad.b) / (yMax - yMin || 1);
-
-  // grid
   ctx.strokeStyle = '#e4edf2'; ctx.lineWidth = 1;
   for (let i=0;i<=5;i++){
     const yv = yMin + (yMax-yMin)*i/5;
@@ -217,27 +207,18 @@ function drawPlot(points, q) {
     ctx.fillStyle='#567'; ctx.textAlign='center';
     ctx.fillText(fmt(xv,2), x, H-pad.b+20);
   }
-
-  // axes
   ctx.strokeStyle='#567'; ctx.lineWidth=1.5;
   ctx.beginPath(); ctx.moveTo(pad.l,pad.t); ctx.lineTo(pad.l,H-pad.b); ctx.lineTo(W-pad.r,H-pad.b); ctx.stroke();
   ctx.fillStyle='#18384d'; ctx.font='13px Tahoma';
   ctx.textAlign='center'; ctx.fillText('VGS (V)', (pad.l+W-pad.r)/2, H-10);
   ctx.save(); ctx.translate(18,(pad.t+H-pad.b)/2); ctx.rotate(-Math.PI/2); ctx.fillText('ID (mA)',0,0); ctx.restore();
-
-  // curve
-  ctx.strokeStyle='#0b7a72'; ctx.lineWidth=2.5;
-  ctx.beginPath();
+  ctx.strokeStyle='#0b7a72'; ctx.lineWidth=2.5; ctx.beginPath();
   points.forEach((p,i)=>{ const x=xPix(p.vgs), y=yPix(p.id); if(i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y); });
   ctx.stroke();
-
-  // points
   ctx.fillStyle='#0b7a72';
   points.filter((_,i)=> i%Math.max(1,Math.floor(points.length/20))===0 || i===points.length-1).forEach(p=>{
     ctx.beginPath(); ctx.arc(xPix(p.vgs), yPix(p.id), 3, 0, Math.PI*2); ctx.fill();
   });
-
-  // Q-point
   if (q && Number.isFinite(q.idq) && Number.isFinite(q.vgsq)) {
     const x = xPix(q.vgsq), y = yPix(q.idq);
     if (q.vgsq >= xMin-0.5 && q.vgsq <= xMax+0.5 && q.idq >= yMin-1 && q.idq <= yMax+1) {
@@ -246,7 +227,7 @@ function drawPlot(points, q) {
       ctx.setLineDash([]);
       ctx.fillStyle='#c2410c'; ctx.beginPath(); ctx.arc(x,y,5,0,Math.PI*2); ctx.fill();
       ctx.fillStyle='#8a3412'; ctx.font='bold 13px Tahoma'; ctx.textAlign='left';
-      ctx.fillText(`Q (${fmt(q.vgsq,3)}V, ${fmt(q.idq,3)}mA)`, x+8, y-8);
+      ctx.fillText(Q (V, mA), x+8, y-8);
     }
   }
 }
@@ -255,7 +236,7 @@ function renderTable(points) {
   const body = document.getElementById('tableBody');
   const step = Math.max(1, Math.floor(points.length / 25));
   const rows = points.filter((_,i)=> i%step===0 || i===points.length-1).map(p =>
-    `<tr><td>${fmt(p.vgs,3)}</td><td>${fmt(p.id,4)}</td><td>${p.region}</td></tr>`
+    <tr><td></td><td></td><td></td></tr>
   ).join('');
   body.innerHTML = rows;
 }
@@ -271,44 +252,50 @@ function calculate() {
     return;
   }
   inputStatus.style.display = 'none';
-
   let points = [];
-  try {
-    points = generateCurve(p.idss, p.vp, p.step);
-  } catch (e) {
-    setStatus(inputStatus, e.message, 'bad');
-    return;
-  }
-
+  try { points = generateCurve(p.idss, p.vp, p.step); } catch (e) { setStatus(inputStatus, e.message, 'bad'); return; }
   const q = solveSelfBias(p);
   const idqEl = document.getElementById('idq');
   const vgsqEl = document.getElementById('vgsq');
   const vdsqEl = document.getElementById('vdsq');
   const limitEl = document.getElementById('limit');
   const qDetail = document.getElementById('qDetail');
-
   if (Number.isFinite(q.idq)) {
     idqEl.textContent = fmt(q.idq, 4) + ' mA';
     vgsqEl.textContent = fmt(q.vgsq, 4) + ' V';
     vdsqEl.textContent = fmt(q.vdsq, 4) + ' V';
     limitEl.textContent = fmt(q.limit, 4) + ' V';
-    const rootText = q.roots.map(r => `ID=${fmt(r.idq,4)} mA, VGS=${fmt(r.vgsq,4)} V`).join(' ; ');
-    qDetail.innerHTML = `<b>Roots จากสมการ:</b> ${rootText}<br><b>เลือก:</b> รากที่อยู่ในช่วง <code>VP ≤ VGS ≤ 0</code> และตรวจ saturation <code>VDS ≥ VGS-VP</code>`;
+    const rootText = q.roots.map(r => ID= mA, VGS= V).join(' ; ');
+    qDetail.innerHTML = <b>Roots จากสมการ:</b> <br><b>เลือก:</b> รากที่อยู่ในช่วง <code>VP ≤ VGS ≤ 0</code> และตรวจ saturation <code>VDS ≥ VGS-VP</code>;
   } else {
     idqEl.textContent = vgsqEl.textContent = vdsqEl.textContent = limitEl.textContent = '-';
-    qDetail.textContent = q.roots && q.roots.length ? ('Roots: ' + q.roots.map(r => `ID=${fmt(r.idq,4)} mA, VGS=${fmt(r.vgsq,4)} V`).join(' ; ')) : '';
+    qDetail.textContent = q.roots && q.roots.length ? ('Roots: ' + q.roots.map(r => ID= mA, VGS= V).join(' ; ')) : '';
   }
-
   if (q.status === 'VALID_SATURATION') setStatus(qStatus, 'VALID_SATURATION — ' + q.message, 'ok');
   else if (q.status === 'WARNING_MODEL_NOT_APPLICABLE') setStatus(qStatus, 'WARNING_MODEL_NOT_APPLICABLE — ' + q.message, 'warn');
   else setStatus(qStatus, q.status + ' — ' + q.message, 'bad');
-
   drawPlot(points, q);
   renderTable(points);
-  document.getElementById('plotNote').textContent =
-    `แสดงกราฟช่วง VGS = ${fmt(p.vp,2)} V ถึง 0 V (IDSS=${fmt(p.idss,3)} mA, VP=${fmt(p.vp,3)} V). จุด Q แสดงเฉพาะเมื่ออยู่ในช่วงกราฟ.`;
+  document.getElementById('plotNote').textContent = แสดงกราฟช่วง VGS =  V ถึง 0 V (IDSS= mA, VP= V). จุด Q แสดงเฉพาะเมื่ออยู่ในช่วงกราฟ.;
 }
 
+function testPoint() {
+  const p = getInputs();
+  const vgs = parseFloat(document.getElementById('vgstest').value);
+  const el = document.getElementById('pointResult');
+  if (!Number.isFinite(vgs)) { setStatus(el, 'กรุณาใส่ค่า VGS ที่เป็นตัวเลข', 'bad'); return; }
+  if (!(p.idss > 0)) { setStatus(el, 'Input error: IDSS ต้องมากกว่า 0 mA', 'bad'); return; }
+  if (!(p.vp < 0)) { setStatus(el, 'Input error: VP ต้องน้อยกว่า 0 V (ใส่ค่าลบ เช่น -4)', 'bad'); return; }
+  try {
+    const r = shockleyId(p.idss, p.vp, vgs);
+    const msg = ผลทดสอบจุดเดียว: VGS= V => ID= mA () | สูตร: ID = IDSS*(1-VGS/VP)^2;
+    setStatus(el, msg, r.region === 'CUTOFF' ? 'warn' : 'ok');
+  } catch (e) {
+    setStatus(el, 'Model error: ' + e.message, 'bad');
+  }
+}
+
+document.getElementById('testPointBtn').addEventListener('click', testPoint);
 document.getElementById('calcBtn').addEventListener('click', calculate);
 document.getElementById('exampleWarnBtn').addEventListener('click', () => {
   document.getElementById('vdd').value = 6;
@@ -325,9 +312,9 @@ document.getElementById('resetBtn').addEventListener('click', () => {
   document.getElementById('rd').value = 2;
   document.getElementById('rs').value = 1;
   document.getElementById('step').value = 0.1;
+  document.getElementById('vgstest').value = 0;
   calculate();
 });
-
 calculate();
 </script>
 </body>
