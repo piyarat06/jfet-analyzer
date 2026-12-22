@@ -16,7 +16,8 @@
 - มีตารางอ้างอิงชุดค่าตัวอย่าง EE01–EE09 สำหรับกรอกตรวจสอบ (ไม่เติมค่าอัตโนมัติ)
 
 ## วิธีเปิดใช้งาน (Web UI)
-1. เปิดไฟล์ `web/index.html` ด้วยเว็บเบราว์เซอร์ (ดับเบิลคลิกได้)
+1. เปิดไฟล์ `index.html` (ที่ root ของ repo) ด้วยเว็บเบราว์เซอร์ (ดับเบิลคลิกได้)
+   - หรือเปิดผ่าน GitHub Pages: `https://piyarat06.github.io/jfet-analyzer/` (เมื่อเปิด Pages ที่ branch `main` folder `/(root)`)
 2. เลือกชนิด FET และวงจรไบอัส (EE01–EE09)
 3. กรอกพารามิเตอร์ตามชุดค่าตัวอย่าง/ค่าที่ต้องการตรวจ แล้วกด **คำนวณ / อัปเดตกราฟ**
 4. ดูผล Q-point, สถานะโมเดล, และกราฟทั้งสอง
@@ -35,8 +36,9 @@
 ```text
 jfet-analyzer/
 ├─ README.md
+├─ index.html             # Web UI หลักสำหรับ Lab 06 (root สำหรับ GitHub Pages)
 ├─ web/
-│  └─ index.html          # Web UI หลักสำหรับ Lab 06
+│  └─ README.md           # เอกสารเดิมจาก Lab 5
 ├─ src/                   # โค้ด Python เดิมจาก Lab 5 (CLI/คำนวณ JFET)
 ├─ docs/                  # เอกสารประกอบเดิม
 └─ outputs/
